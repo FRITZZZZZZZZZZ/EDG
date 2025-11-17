@@ -1,0 +1,23 @@
+{
+    "environment_settings":{
+        "license_server_type":"GNS_LICENSE_SERVER_TYPE RLM",
+        "license_server_address":"GNS_LICENSE_SERVER 172.20.254.10",
+        "license_server_port":"GNS_LICENSE_SERVER_PORT_IPv6 5053"
+    },
+    "simulation_settings":{
+        "simulation_time_limit":5400,
+        "simulation_loop_limit": 20
+    },
+    "sorting_types":{
+        "unsuccessfull_types":"'erg t51 t52 inf log out dat'",
+        "successfull_types":"erg",
+        "successful_termination_keyword":"DER GESAMTE ANGEFORDERTE SPEICHER BETRAEGT"
+    },
+    "post_settings":{
+        "processing_time_limit": 60,
+        "dataset_header": true,
+        "inline_keyword":["Thickness Change %-Min", "Thickness Change %-Max"],
+        "nextline_keyword":["*Formability"],
+        "result_csv_header":["Thickness Change %-Min", "Thickness Change %-Max", "Inadequate Stretch", "Wrinkling", "Wrinkling Tendency", "Safe", "Risk of Cracks", "Severe Thinning", "Cracks"]
+    }
+}

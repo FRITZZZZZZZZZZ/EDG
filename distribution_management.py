@@ -66,7 +66,7 @@ def send_data(sock, data_path):
     path_list = []
     relative_path = ""
     directory_file_lists = []
-    
+
     # announce the datatransfer
     sock.send(start_transfer_flag)
 
@@ -83,7 +83,7 @@ def send_data(sock, data_path):
             directory_list = directory_file_lists[path_index]
             new_directory_found = False
             for item in directory_list:
-
+            
                 # if the item is another directoy, make another directory list and go on
                 if os.path.isdir(item):
                     path_list.append(item)
@@ -219,26 +219,6 @@ def slave(base_name, solve_tuple, time_limit, loop_limit, allowed_files_list):
     This is a function that can communicate with a master thread to receive jobs to simulate, start simulations and 
     transfer files back and forth.
     """   
-    def send_disk_space(connection, message):
-        # flags
-        start_diskspace_request_flag = b"__DISKSPACE_REQUEST"
-        end_inline_flag = b"\n"
-        
-        # fetch the whole job and turn it into a dict so the solving can be done the normal way
-        job_message = None
-        while True:
-            if start_diskspace_request_flag in message:
-                # cut out diskspace request from message
-                diskspace_request_end_index = message.index(start_diskspace_request_flag) + len(start_diskspace_request_flag)
-                diskspace_request_start_index = message.index(start_diskspace_request_flag)
-                job_message = message[diskspace_request_start_index:diskspace_request_end_index]
-                break
-            # if not fully contained, get the next message
-            previous_message = message
-            message = receive_message(connection, previous_message) 
-                
-        return message
-
     def simulate_job(connection, message):
         """
         This function takes a message containg the job flag, extracts the job data and simulates the job.
@@ -275,53 +255,49 @@ def slave(base_name, solve_tuple, time_limit, loop_limit, allowed_files_list):
         success_solving = True
 
         if success_solving:
+            if not os.path.isdir(f"raw_results/erg_folders/{base_name}"):
+                os.mkdir(f"raw_results/erg_folders/{base_name}")
             with open(f"raw_results/erg_folders/{base_name}/{jobname}.erg", 'w') as test_reslt:
                 test_reslt.write("GEIL ALDER")
             send_data(connection, f"raw_results/erg_folders/{base_name}/{jobname}.erg")
         
         if not success_solving:
-            pass
+            if not os.path.isdir(f"raw_results/error_results/{base_name}/{jobname}"):
+                os.mkdir(f"raw_results/error_results/{base_name}/{jobname}")
             send_data(connection, f"raw_results/error_results/{base_name}/{jobname}")
-
-        return message                
+        
+        return 
 
     # establish a connection find out own address bind to any open port and display socket info
-    try:
-        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
-            address_self = socket.gethostbyname(socket.gethostname())
-            sock.bind((address_self, 0))
-            port_self = sock.getsockname()[1]
-            print(f"\nIP: {address_self}, PORT {port_self}")
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
+        address_self = socket.gethostbyname(socket.gethostname())
+        sock.bind((address_self, 0))
+        port_self = sock.getsockname()[1]
+        print(f"\nIP: {address_self}, PORT {port_self}")
 
-            # listen to and process instruction messages, each message processing function will return the rest of the message which was not of interest
-            sock.listen()
-            connection, master_address = sock.accept()
-            print("CONNECTED")
-
-            with connection:
-                # if there are files missing or not the same as on the master machine, a datatransfer is done to update these files
-                previous_message = None
+        # listen to and process instruction messages, each message processing function will return the rest of the message which was not of interest
+        sock.listen()
+        connection, master_address = sock.accept()
+        print("CONNECTED")
+        with connection:
+            # if there are files missing or not the same as on the master machine, a datatransfer is done to update these files
+            previous_message = None
+            message = receive_message(connection, previous_message)
+            while True:
+                # transfer files like raw dat file or raw t51 file
+                if b'__DATATRANSFER' in message:
+                    receive_data(connection, message)     
+                # receive a job, simulate it and send back its result files           
+                if b'__JOB' in message:
+                    print(message.decode())
+                    simulate_job(connection, message)
+                # end the slave mode 
+                if b'__END' == message:
+                    break
+                # get the next message
+                previous_message = message
                 message = receive_message(connection, previous_message)
-                while True:
-                    # state diskspace
-                    if b'__DISKSPACE_REQUEST' in message:
-                        pass
-                        #message = send_disk_space(connection, message)
-                    # transfer files like raw dat file or raw t51 file
-                    if b'__DATATRANSFER' in message:
-                        message = receive_data(connection, message)     
-                    # receive a job, simulate it and send back its result files           
-                    if b'__JOB' in message:
-                        message = simulate_job(connection, message)
-                    # end the slave mode 
-                    if b'__END' == message:
-                        break
-                    # get the next message
-                    previous_message = message
-                    message = receive_message(connection, previous_message)
-                    time.sleep(1)
-    except:
-        pass
+                time.sleep(1)
     print("DISCONNECTED")
     return    
 
@@ -345,85 +321,85 @@ def multithread_server(base_name, job_tuple, cloning_list=["pre_processing_progr
                 sock.bind((address_self, 0))
                 sock.connect((slave_ip, slave_port))
 
-            # send state such that the slave machines pre processing direcory is the same as the master ones
-            for data_item in cloning_list:
-                send_data(sock, data_item)
-            
-            # make the local result folder
-            result_folder = f"slave_{thread_index}_results"
-            if not os.path.isdir(result_folder):
-                os.mkdir(result_folder)
-            
-            # mark self as connected
-            connected[thread_index] = True
-
-            # wait for furthter instructions
-            while True:
-                # fetch the instruction from the job pool
-                instruction = job_pool[thread_index]
+                # send state such that the slave machines pre processing direcory is the same as the master ones
+                for data_item in cloning_list:
+                    send_data(sock, data_item)
                 
-                # terminate the connection
-                if instruction == False:
-                    break
+                # make the local result folder
+                result_folder = f"slave_{thread_index}_results"
+                if not os.path.isdir(result_folder):
+                    os.mkdir(result_folder)
+                
+                # mark self as connected
+                connected[thread_index] = True
 
-                # if the instruction is a job, send it to the slave machine
-                if type(instruction) == dict:
-
-                    # get jobname
-                    jobname = instruction['Jobname']
-                    job = json.dumps(instruction)
-
-                    # pack for transfer
-                    job = json.dumps(instruction).encode()
-                    sock.send(start_job_flag)
-                    sock.sendall(job)
-                    sock.send(end_job_flag)
-
-                    # receive the job result files and sort accordingly
-                    message = b""
-                    while True:
-                        # transfer files like raw dat file or raw t51 file
-                        if b'__DATATRANSFER' in message:
-                            message = receive_data(sock, message, result_folder)   
-                            break  
-
-                        # get the next message
-                        previous_message = message
-                        message = receive_message(sock, previous_message)
-                        time.sleep(1)
-
-                    # sort received files und update job list
-                    result_files = os.listdir(result_folder)
-                    result_types = [file.split('.')[-1] for file in result_files]
-                    current_working_directory = os.getcwd()
-
-                    # sort the results and mark self as idle, hand the solving success to the job master
-                    if result_types == ["erg"]:
-                        if not os.path.isdir(f"{current_working_directory}/raw_results/erg_folders/{base_name}"):
-                            os.mkdir(f"{current_working_directory}/raw_results/erg_folders/{base_name}")
-                        os.system(f"python move_data_distributed.py erg {current_working_directory}/raw_results/erg_folders/{base_name} {jobname} {result_folder}")
-                        job_pool[thread_index] = "successfull"
+                # wait for furthter instructions
+                while True:
+                    # fetch the instruction from the job pool
+                    instruction = job_pool[thread_index]
                     
-                    if error_types in result_files:
-                        if not os.path.isdir(f"{current_working_directory}/raw_results/error_results/{base_name}/{jobname}"):
-                            os.mkdir(f"{current_working_directory}/raw_results/error_results/{base_name}/{jobname}")
-                        os.system(f"python move_data_distributed.py 'erg t51 t52 inf log out dat' {current_working_directory}/raw_results/error_results/{base_name}/{jobname} {jobname} {result_folder}")
-                        job_pool[thread_index] = "unsuccessfull"             
+                    # terminate the connection
+                    if instruction == False:
+                        break
 
-                    # clean the directory, backups are still available at the reomte machine and the copy has been moved either way, now it will work
-                    for file in result_files:
-                        try:
-                            os.remove(f"{result_folder}/{file}")
-                        except:
-                            pass
+                    # if the instruction is a job, send it to the slave machine
+                    if type(instruction) == dict:
 
-                time.sleep(1)   
+                        # get jobname
+                        jobname = instruction['Jobname']
+                        job = json.dumps(instruction)
 
-            # delete the result folder
-            os.remove(result_folder)
+                        # pack for transfer
+                        job = json.dumps(instruction).encode()
+                        sock.send(start_job_flag)
+                        sock.sendall(job)
+                        sock.send(end_job_flag)
 
-            # turn off simulation slave
-            sock.send(end_connection_flag)
+                        # receive the job result files and sort accordingly
+                        message = b""
+                        while True:
+                            # transfer files like raw dat file or raw t51 file
+                            if b'__DATATRANSFER' in message:
+                                message = receive_data(sock, message, result_folder)   
+                                break  
+
+                            # get the next message
+                            previous_message = message
+                            message = receive_message(sock, previous_message)
+                            time.sleep(1)
+
+                        # sort received files und update job list
+                        result_files = os.listdir(result_folder)
+                        result_types = [file.split('.')[-1] for file in result_files]
+                        current_working_directory = os.getcwd()
+
+                        # sort the results and mark self as idle, hand the solving success to the job master
+                        if result_types == ["erg"]:
+                            if not os.path.isdir(f"{current_working_directory}/raw_results/erg_folders/{base_name}"):
+                                os.mkdir(f"{current_working_directory}/raw_results/erg_folders/{base_name}")
+                            os.system(f"python move_data_distributed.py erg {current_working_directory}/raw_results/erg_folders/{base_name} {jobname} {result_folder}")
+                            job_pool[thread_index] = "successfull"
+                        
+                        if error_types in result_files:
+                            if not os.path.isdir(f"{current_working_directory}/raw_results/error_results/{base_name}/{jobname}"):
+                                os.mkdir(f"{current_working_directory}/raw_results/error_results/{base_name}/{jobname}")
+                            os.system(f"python move_data_distributed.py 'erg t51 t52 inf log out dat' {current_working_directory}/raw_results/error_results/{base_name}/{jobname} {jobname} {result_folder}")
+                            job_pool[thread_index] = "unsuccessfull"             
+
+                        # clean the directory, backups are still available at the reomte machine and the copy has been moved either way, now it will work
+                        for file in result_files:
+                            try:
+                                os.remove(f"{result_folder}/{file}")
+                            except:
+                                pass
+
+                    time.sleep(1)   
+
+                # delete the result folder
+                os.remove(result_folder)
+
+                # turn off simulation slave
+                sock.send(end_connection_flag)
 
         except:
             pass
@@ -441,12 +417,12 @@ def multithread_server(base_name, job_tuple, cloning_list=["pre_processing_progr
             if type(instruction) == dict:
                 # solve the job
                 job = instruction
-                success_solving = simulation_management.simulate(instruction)
+                simulation_management.simulate(instruction)
                 # mark self as idle again
                 job_pool[thread_index] == None
             time.sleep(1)              
 
-    def start_connection(base_name, instruction, thread_index, connected, cloning_list):
+    def start_connection(base_name, instruction, thread_index, cloning_list):
         # extract slave address and port
         try:
             slave_ip = instruction.split(' ')[0]
@@ -465,7 +441,7 @@ def multithread_server(base_name, job_tuple, cloning_list=["pre_processing_progr
         thread_list[-1].start()
         return thread_index
 
-    def confirm_connections(slave_ip_addresses, slave_port_numbers, connection_time_limit=20):
+    def confirm_connections(slave_ip_addresses, slave_port_numbers, connection_time_limit=300):
         # wait for all slaves to be connected
 
         global connected
@@ -480,7 +456,6 @@ def multithread_server(base_name, job_tuple, cloning_list=["pre_processing_progr
                     print(f"still waiting, {connection_time_limit - wait_counter} seconds to go")
                 if wait_counter > connection_time_limit:
                     break
-        print(connected)
         if None in job_pool:
             for connection_index in range(len(connected)):
                 if connected[connection_index] == True:
@@ -490,7 +465,7 @@ def multithread_server(base_name, job_tuple, cloning_list=["pre_processing_progr
         else:
             print("No Slave could be connected")
 
-    def get_sockets(base_name, slave_ip_addresses, slave_port_numbers, connected, thread_index, cloning_list):
+    def get_sockets(base_name, slave_ip_addresses, slave_port_numbers, thread_index, cloning_list):
 
         ask_slave_socket = """
         State IP Adress and Port number of EDG Slave in the exact Format <IP_Adress> <Port_Number>, state '-c' to continue.
@@ -503,18 +478,21 @@ def multithread_server(base_name, job_tuple, cloning_list=["pre_processing_progr
                 instruction = interaction.get_and_validate_input(ask_slave_socket, slave_socket_constraint)
 
                 # exit and append the job manager
-                if instruction == "c" and len(slave_ip_addresses)>0 and len(slave_port_numbers)>0:
-                    confirm_connections(slave_ip_addresses, slave_port_numbers, connected, thread_index)
-                    # allow reconnection
-                    reconnect_constraint = {'keywords':["Y", "n"]}
-                    instruction = interaction.get_and_validate_input("\nDo you want to try and reconnect a slave machine?\n\n[Y/n] ", reconnect_constraint)
-                    if instruction == "Y":
-                        continue
-                    if instruction == "n":
-                        break
+                if instruction == "c":
+                    if len(slave_ip_addresses)>0 and len(slave_port_numbers)>0:
+                        confirm_connections(slave_ip_addresses, slave_port_numbers)
+                        # allow reconnection
+                        reconnect_constraint = {'keywords':["Y", "n"]}
+                        instruction = interaction.get_and_validate_input("\nDo you want to try and reconnect a slave machine?\n\n[Y/n] ", reconnect_constraint)
+                        if instruction == "Y":
+                            continue
+                        if instruction == "n":
+                            break
+                    else:
+                        return False
 
                 # try to establish the connection to the slave machine
-                thread_index = start_connection(base_name, instruction, thread_index, connected, cloning_list)
+                thread_index = start_connection(base_name, instruction, thread_index, cloning_list)
         
             # let user decide to use master machine for simulation too
             simulate_self_constraint = {'keywords':["Y", "n"]}
@@ -543,6 +521,51 @@ def multithread_server(base_name, job_tuple, cloning_list=["pre_processing_progr
                 
             break
 
+    def run_simulation_series():
+        joblist, full_header, value_range_list = job_tuple
+        for job in joblist:
+            if not job['Status'] == "pending":
+                continue
+            next_job = False
+            while not next_job:
+                for slave_index in range(len(connected)):
+                    if not connected[slave_index] == None:
+                        slave_state = job_pool[slave_index]
+                        # write back the success of the jobs solved
+                        if type(slave_state) == str:
+
+                            # find the job that has been solved in the joblist
+                            solving_success = slave_state
+                            job_index = connected[slave_index]
+                            solved_job = joblist[job_index]
+                            # update joblist
+                            solved_job['Status'] = solving_success
+                            joblist, full_header, value_range_list = job_tuple
+                            job_management.update_joblist_files(base_name, job_tuple)
+
+                            # get slave a new job
+                            job['Status'] = "in_progress"
+                            joblist, full_header, value_range_list = job_tuple
+                            job_management.update_joblist_files(base_name, job_tuple)
+                            job_pool[slave_index] = job
+                            connected[slave_index] = joblist.index(job)
+                            job_index += 1
+                            # move to the next job
+                            next_job = True
+                            break
+                        
+                        # distribute a new job to an idle slave
+                        if slave_state == None:
+                            job['Status'] = "in_progress"
+                            joblist, full_header, value_range_list = job_tuple
+                            job_management.update_joblist_files(base_name, job_tuple)
+                            job_pool[slave_index] = job
+                            connected[slave_index] = joblist.index(job)
+                            # move to the next job
+                            next_job = True
+                            break
+                time.sleep(1)
+        
     global connected
     global job_pool
 
@@ -552,52 +575,10 @@ def multithread_server(base_name, job_tuple, cloning_list=["pre_processing_progr
     thread_index = 0
 
     # create the master slave connections
-    get_sockets(base_name, slave_ip_addresses, slave_port_numbers, thread_index, cloning_list)
-
+    if not get_sockets(base_name, slave_ip_addresses, slave_port_numbers, thread_index, cloning_list):
+        return
     # start the distributed simulation
-    joblist, full_header, value_range_list = job_tuple
-    for job in joblist:
-        
-        next_job = False
-        while not next_job:
-            for slave_index in range(len(connected)):
-                if not connected[slave_index] == None:
-                    slave_state = job_pool[slave_index]
-                    # write back the success of the jobs solved
-                    if type(slave_state) == str:
-
-                        # find the job that has been solved in the joblist
-                        solving_success = slave_state
-                        job_index = connected[slave_index]
-                        solved_job = joblist[job_index]
-                        # update joblist
-                        solved_job['Status'] = solving_success
-                        joblist, full_header, value_range_list = job_tuple
-                        job_management.update_joblist_files(base_name, job_tuple)
-
-                        # get slave a new job
-                        job['Status'] = "in_progress"
-                        joblist, full_header, value_range_list = job_tuple
-                        job_management.update_joblist_files(base_name, job_tuple)
-                        job_pool[slave_index] = job
-                        connected[slave_index] = joblist.index(job)
-                        job_index += 1
-                        # move to the next job
-                        next_job = True
-                        break
-                    
-                    # distribute a new job to an idle slave
-                    if slave_state == None:
-                        job['Status'] = "in_progress"
-                        joblist, full_header, value_range_list = job_tuple
-                        job_management.update_joblist_files(base_name, job_tuple)
-                        job_pool[slave_index] = job
-                        connected[slave_index] = joblist.index(job)
-                        # move to the next job
-                        next_job = True
-                        break
-            time.sleep(1)
-        
+    run_simulation_series()
 
 connected = []
 job_pool = []

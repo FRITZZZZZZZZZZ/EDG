@@ -203,6 +203,17 @@ def solve_simulation(job, base_name, solve_tuple, time_limit, loop_limit, allowe
 
     return success
   
+def simulate_job(job, base_name, pre_tuple, solve_tuple, time_limit, loop_limit, pre_processing_files, simulation_solving_files):
+    #if the preprocessing did not work, abort the job and go to the next one
+    success_pre_processing = pre_processing(job, pre_tuple, pre_processing_files)
+    if not success_pre_processing:
+        print("\nThe pre processing was not successful, please check the control file or pre processing programs.\n")
+        return False
+    
+    # if the solving was not successfull, the success of the post processing is not important
+    success_solving = solve_simulation(job, base_name, solve_tuple, time_limit, loop_limit, simulation_solving_files)
+    
+    return success_solving
 
 def run_simulation_series(base_name, joblist_tuple, pre_tuple, solve_tuple, time_limit=900, loop_limit=10, processing_time_limit=60 ):
 
@@ -231,15 +242,7 @@ def run_simulation_series(base_name, joblist_tuple, pre_tuple, solve_tuple, time
 
                 # try solving the job
                 try:
-                    #if the preprocessing did not work, abort the job and go to the next one
-                    success_pre_processing = pre_processing(job, pre_tuple, pre_processing_files)
-                    if not success_pre_processing:
-                        print("\nThe pre processing was not successful, please check the control file or pre processing programs.\n")
-                        return False
-                    
-                    # if the solving was not successfull, the success of the post processing is not important
-                    success_solving = solve_simulation(job, base_name, solve_tuple, time_limit, loop_limit, simulation_solving_files)
-                    
+                    success_solving = simulate_job(job, base_name, pre_tuple, solve_tuple, time_limit, loop_limit, pre_processing_files, simulation_solving_files)
                     # label the job in the joblist
                     if success_solving:
                         job['Status'] = "successfull"
@@ -259,5 +262,5 @@ def run_simulation_series(base_name, joblist_tuple, pre_tuple, solve_tuple, time
 
 def simulate(job, base_name, solve_tuple, time_limit, loop_limit, simulation_solving_files):
     print(job)
-    time.sleep(random.randint(5, 30))
+    time.sleep(random.randint(1, 5))
     print("done")

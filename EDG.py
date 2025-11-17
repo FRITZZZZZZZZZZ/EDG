@@ -124,11 +124,11 @@ def unbackup_files_directories(directories, files):
     for directory_path in directories:
         directory_content = os.listdir(directory_path)
         for file in directory_content:
-            if f"backup_{file}" in directory_content:
-                with open(f"backup_{file}", 'rb') as backup_file:
-                    with open(file, 'wb') as self_file:
+            if f"{directory_path}/backup_{file}" in directory_content:
+                with open(f"{directory_path}/backup_{file}", 'rb') as backup_file:
+                    with open({directory_path}/file, 'wb') as self_file:
                         self_file.write(backup_file.read())
-                os.remove(f"backup_{file}")
+                os.remove(f"{directory_path}/backup_{file}")
     for file_path in files:
         with open(f"backup_{file_path}", 'rb') as backup_file:
             with open(f"{file_path}", 'wb') as self_file:
